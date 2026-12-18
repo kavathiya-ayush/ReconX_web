@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DS Explorer license | Shivam Dynamic</title>
+<meta name="description" content="Buy a DS Explorer license for one PC or a team. Pay with Razorpay; the key appears right after payment.">
+<meta name="robots" content="noindex">
+<link rel="icon" href="favicon.ico">
+<style>
+  :root { --bg:#0b1220; --card:#121b2e; --line:#22304d; --text:#e8eefc; --muted:#9aa8c7; --accent:#3b82f6; --ok:#10b981; --bad:#ef4444; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: "Segoe UI", system-ui, sans-serif; background:var(--bg); color:var(--text); }
+  main { max-width: 960px; margin: 0 auto; padding: 48px 20px 64px; }
+  h1 { font-size: 32px; margin: 0 0 8px; }
+  p.lead { color: var(--muted); margin: 0 0 32px; }
+  .plans { display:grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 14px; }
+  .plan { background:var(--card); border:2px solid var(--line); border-radius:14px; padding:18px; cursor:pointer; text-align:left; color:inherit; font:inherit; }
+  .plan[aria-pressed="true"] { border-color: var(--accent); }
+  .plan b { display:block; font-size: 15px; color: var(--muted); font-weight: 500; }
+  .plan span { display:block; font-size: 26px; font-weight: 700; margin-top: 6px; }
+  .plan small { color: var(--muted); }
+  .row { display:flex; flex-wrap:wrap; gap: 16px; align-items:end; margin: 28px 0; }
+  label { display:flex; flex-direction:column; gap:6px; color: var(--muted); font-size: 14px; }
+  input { background:var(--card); border:1px solid var(--line); color:var(--text); border-radius:10px; padding:10px 12px; font:inherit; min-width: 120px; }
+  button.pay { background:var(--accent); color:white; border:0; border-radius:10px; padding:12px 22px; font:inherit; font-weight:600; cursor:pointer; }
+  button.pay:disabled { opacity:.5; cursor:default; }
+  .total { font-size: 20px; font-weight: 700; }
+  .note { color: var(--muted); font-size: 14px; }
+  .box { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:22px; margin-top: 24px; }
+  .key { font-family: Consolas, monospace; font-size: 22px; letter-spacing: 1px; user-select: all; margin: 12px 0; }
+  .err { color: var(--bad); }
+  .ok { color: var(--ok); }
+</style>
+</head>
+<body>
+<main>
+  <h1>DS Explorer license</h1>
+  <p class="lead">Every DS Explorer starts with a free 6-month trial. A license keeps the paid features on after it ends. Pick a period, pay with Razorpay, and your key appears on this page.</p>
+
+  <div class="plans" id="plans"><p class="note">Loading prices…</p></div>
+
+  <div class="row">
+    <label>Number of PCs <input id="seats" type="number" min="1" max="500" value="1"></label>
+    <label>E-mail (for your receipt) <input id="email" type="email" placeholder="you@example.com"></label>
+    <div>
+      <div class="total" id="total"></div>
+      <div class="note" id="team"></div>
+    </div>
+    <button class="pay" id="pay" disabled>Pay with Razorpay</button>
+  </div>
+
+  <div id="result"></div>
+
+  <p class="note">After paying: in DS Explorer open Settings › About › License, copy the key and press <b>Paste key</b>. A team license works on as many PCs as you bought.</p>
+</main>
+
+<script src="https://checkout.razorpay.com/v1/checkout.js"></script>
+<script>
+  // The server does the work: prices, the order, checking the payment and making the key. This page holds no secret.
+  const API = "https://shivam-dynamic.vercel.app/api/v1";
+  const names = { 1: "1 month", 6: "6 months", 12: "1 year", 24: "2 years", 60: "5 years", 120: "10 years" };
+  let plans = [], team = { discount: 0, minSeats: 3 }, months = null;
+  const $ = (id) => document.getElementById(id);
+  const rupees = (paise) => "₹" + (paise / 100).toLocaleString("en-IN", { maximumFractionDigits: 2 });
+
+  function totalPaise() {
+    const p = plans.find((p) => p.months === months);
+    const seats = Math.max(1, Math.min(500, parseInt($("seats").value, 10) || 1));
+    if (!p) return null;
+    const each = seats >= team.minSeats ? p.paise * (1 - team.discount / 100) : p.paise;
+    return Math.round(each * seats);
+  }
+
+  function draw() {
+    $("plans").innerHTML = "";
+    for (const p of plans) {
+      const b = document.createElement("button");
+      b.className = "plan";
+      b.setAttribute("aria-pressed", String(p.months === months));
+      b.innerHTML = `<b>${names[p.months] || p.months + " months"}</b><span>${rupees(p.paise)}</span><small>per PC</small>`;
+      b.onclick = () => { months = p.months; draw(); };
+      $("plans").appendChild(b);
+    }
+    const t = totalPaise();
+    $("total").textContent = t ? "Total " + rupees(t) : "";
+    $("team").textContent = team.discount > 0 ? `${team.discount}% off each PC from ${team.minSeats} PCs` : "";
+    $("pay").disabled = !t;
+  }
+
+  $("seats").oninput = draw;
+
+  fetch(API + "/plans").then((r) => r.json()).then((d) => {
+    if (!d.plans) throw new Error();
+    plans = d.plans; team = d.team || team; months = (plans.find((p) => p.months === 12) || plans[0] || {}).months ?? null;
+    draw();
+  }).catch(() => { $("plans").innerHTML = '<p class="err">Prices could not be loaded. Please try again in a minute.</p>'; });
+
+  function show(html) { $("result").innerHTML = `<div class="box">${html}</div>`; }
+
+  $("pay").onclick = async () => {
+    $("pay").disabled = true;
+    try {
+      const seats = parseInt($("seats").value, 10) || 1;
+      const r = await fetch(API + "/order", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ months, seats, email: $("email").value.trim() }) });
+      const o = await r.json();
+      if (!o.order_id) throw new Error(o.error || "order");
+      new Razorpay({
+        key: o.key_id, order_id: o.order_id, amount: o.amount, currency: o.currency,
+        name: "Shivam Dynamic", description: `DS Explorer · ${names[months] || months + " months"} · ${seats} PC${seats > 1 ? "s" : ""}`,
+        prefill: { email: $("email").value.trim() },
+        theme: { color: "#3b82f6" },
+        handler: async (resp) => {
+          show('<p>Payment received. Making your key…</p>');
+          try {
+            const v = await (await fetch(API + "/verify", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(resp) })).json();
+            if (!v.key) throw new Error(v.error);
+            show(`<p class="ok">Thank you! Your DS Explorer license key:</p><div class="key">${v.key}</div>
+                  <p class="note">Copy it now and keep it safe. Payment ID: ${resp.razorpay_payment_id}</p>`);
+          } catch {
+            show(`<p class="err">The payment went through, but the key could not be shown. Write to us with payment ID <b>${resp.razorpay_payment_id}</b> and we will send it.</p>`);
+          }
+        },
+        modal: { ondismiss: () => { $("pay").disabled = false; } },
+      }).open();
+    } catch {
+      show('<p class="err">The payment could not be started. Please try again.</p>');
+      $("pay").disabled = false;
+    }
+  };
+</script>
+</body>
+</html>
