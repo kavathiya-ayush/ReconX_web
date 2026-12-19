@@ -254,6 +254,8 @@
 <script>
   // The server does the work: prices, the order, checking the payment and making the key. This page holds no secret.
   const API = "https://shivam-dynamic.vercel.app/api/v1";
+  // DS Explorer's "Buy" opens this page with its PC's id (?d=): the order remembers it, and after paying that PC activates by itself.
+  const device = /^[0-9a-f]{64}$/.test(new URLSearchParams(location.search).get("d") || "") ? new URLSearchParams(location.search).get("d") : undefined;
   const names = { 1: "1 month", 6: "6 months", 12: "1 year", 24: "2 years", 60: "5 years", 120: "10 years" };
   let plans = [], team = { discount: 0, minSeats: 3 }, months = null;
   const $ = (id) => document.getElementById(id);
@@ -341,7 +343,7 @@
       <p>Thank you. Here is your license key:</p>
       <div class="key" id="key"></div>
       <button class="copy" id="copy">Copy key</button>
-      <div class="how"><b>Next:</b> in DS Explorer open Settings → About → License and press <b>Paste key</b>. Keep this key somewhere safe.</div>
+      <div class="how">${device ? "<b>DS Explorer on your PC activates by itself within a few seconds.</b> Keep this key somewhere safe: it activates your other PCs." : "<b>Next:</b> in DS Explorer open Settings → About → License and press <b>Paste key</b>. Keep this key somewhere safe."}</div>
       <div class="pid">Payment ID: <span id="pid"></span></div>
     </div>`;
     $("key").textContent = key;
@@ -359,7 +361,7 @@
     message("wait", "Opening the secure payment window…");
     try {
       const email = $("email").value.trim();
-      const r = await fetch(API + "/order", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ months, seats: o.n, email }) });
+      const r = await fetch(API + "/order", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ months, seats: o.n, email, device }) });
       const ord = await r.json();
       if (!ord.order_id) throw new Error(ord.error || "order");
       message("", "");
