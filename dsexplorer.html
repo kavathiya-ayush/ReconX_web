@@ -118,6 +118,10 @@
   button.copy:hover { background: var(--bg); }
   .done .how { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--line); text-align: left; font-size: 13.5px; color: var(--ink-2); }
   .done .pid { margin-top: 12px; font-size: 12px; color: var(--ink-3); }
+  a.open-app { display: flex; align-items: center; justify-content: center; gap: 8px; height: 46px; margin: 18px 0 6px; border-radius: 10px; background: var(--brand); color: #fff; font-weight: 600; text-decoration: none; }
+  a.open-app:hover { filter: brightness(1.08); }
+  .extend { margin: 0 0 22px; padding: 14px 16px; border: 1px solid var(--brand); border-radius: 12px; background: var(--brand-soft); color: var(--ink); font-size: 14px; }
+  .extend b { color: var(--brand-2); }
 
   footer { border-top: 1px solid var(--line); background: var(--card); }
   footer .bar { flex-wrap: wrap; gap: 12px; font-size: 13px; color: var(--ink-3); }
@@ -150,6 +154,8 @@
     <h1>Buy a DS Explorer license</h1>
     <p class="lead">Every copy of DS Explorer starts with a free 6-month trial. A license keeps every feature on after the trial ends. You pay once; nothing renews by itself.</p>
 
+    <div class="extend" id="extend" hidden></div>
+
     <section>
       <h2>1. Choose how long</h2>
       <div class="plans" id="plans" role="radiogroup" aria-label="License length">
@@ -157,7 +163,7 @@
       </div>
     </section>
 
-    <section>
+    <section id="seatsSection">
       <h2>2. How many PCs</h2>
       <div class="seats">
         <div class="label"><b>Computers</b><small id="teamNote">One key works on as many PCs as you buy.</small></div>
@@ -256,6 +262,24 @@
   const API = "https://shivam-dynamic.vercel.app/api/v1";
   // DS Explorer's "Buy" opens this page with its PC's id (?d=): the order remembers it, and after paying that PC activates by itself.
   const device = /^[0-9a-f]{64}$/.test(new URLSearchParams(location.search).get("d") || "") ? new URLSearchParams(location.search).get("d") : undefined;
+  // A PC that already holds a license gets it extended instead of a second one: the server says which (and adds the time on top).
+  let held = null;
+  const dateOf = (iso) => new Date(iso).toLocaleDateString("en-IN", { day: "numeric", month: "long", year: "numeric" });
+  if (device) {
+    fetch(API + "/held", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ device }) })
+      .then((r) => (r.ok ? r.json() : null)).then((h) => {
+        if (!h || !h.seats) return;
+        held = h;
+        const ended = new Date(h.ends) < new Date();
+        $("extend").innerHTML = `<b>Extending your license</b> ••••• ${h.last.replace(/[^A-Z0-9]/gi, "")} for ${h.seats} PC${h.seats > 1 ? "s" : ""}. `
+          + (ended ? `It ended on ${dateOf(h.ends)}; the time you buy starts today.` : `It runs until ${dateOf(h.ends)}; the time you buy is added on top.`);
+        $("extend").hidden = false;
+        $("seats").value = h.seats;
+        $("seatsSection").hidden = true;
+        document.querySelector("h1").textContent = "Extend your DS Explorer license";
+        draw();
+      }).catch(() => {});
+  }
   const names = { 1: "1 month", 6: "6 months", 12: "1 year", 24: "2 years", 60: "5 years", 120: "10 years" };
   let plans = [], team = { discount: 0, minSeats: 3 }, months = null;
   const $ = (id) => document.getElementById(id);
@@ -336,14 +360,16 @@
     message("err", "Prices could not be loaded. Please check your connection and reload the page.");
   });
 
-  function showKey(key, paymentId) {
+  function showKey(key, paymentId, v = {}) {
+    const until = v.ends ? dateOf(v.ends) : null;
     $("summary").innerHTML = `<div class="done">
       <div class="tick"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></div>
-      <h3>Payment successful</h3>
-      <p>Thank you. Here is your license key:</p>
+      <h3>${v.extended ? "License extended" : "Payment successful"}</h3>
+      <p>${v.extended && until ? `Thank you. Your license now runs until <b>${until}</b>.` : `Thank you.${until ? ` Your license runs until <b>${until}</b>.` : ""} Here is your license key:`}</p>
+      ${device ? `<a class="open-app" href="dsexplorer://licensed">Open DS Explorer</a><p style="font-size:12.5px">${v.extended ? "DS Explorer has the new date within a few seconds." : "DS Explorer on this PC is activated within a few seconds; nothing to paste."}</p>` : ""}
       <div class="key" id="key"></div>
       <button class="copy" id="copy">Copy key</button>
-      <div class="how">${device ? "<b>DS Explorer on your PC activates by itself within a few seconds.</b> Keep this key somewhere safe: it activates your other PCs." : "<b>Next:</b> in DS Explorer open Settings → About → License and press <b>Paste key</b>. Keep this key somewhere safe."}</div>
+      <div class="how">${device ? "Keep this key somewhere safe: it activates your other PCs (Paste key in DS Explorer)." : "<b>Next:</b> in DS Explorer open Settings → About → License and press <b>Paste key</b>. Keep this key somewhere safe."}</div>
       <div class="pid">Payment ID: <span id="pid"></span></div>
     </div>`;
     $("key").textContent = key;
@@ -361,13 +387,13 @@
     message("wait", "Opening the secure payment window…");
     try {
       const email = $("email").value.trim();
-      const r = await fetch(API + "/order", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ months, seats: o.n, email, device }) });
+      const r = await fetch(API + "/order", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ months, seats: o.n, email, device, extend: !!held }) });
       const ord = await r.json();
       if (!ord.order_id) throw new Error(ord.error || "order");
       message("", "");
       new Razorpay({
         key: ord.key_id, order_id: ord.order_id, amount: ord.amount, currency: ord.currency,
-        name: "Shivam Dynamic", description: `DS Explorer · ${nameOf(months)} · ${o.n} PC${o.n > 1 ? "s" : ""}`,
+        name: "Shivam Dynamic", description: `DS Explorer${held ? " extension" : ""} · ${nameOf(months)} · ${o.n} PC${o.n > 1 ? "s" : ""}`,
         image: new URL("assets/dsexplorer-icon.png", location.href).href,
         prefill: { email },
         theme: { color: "#4f46e5" },
@@ -376,7 +402,7 @@
           try {
             const v = await (await fetch(API + "/verify", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(resp) })).json();
             if (!v.key) throw new Error(v.error);
-            showKey(v.key, resp.razorpay_payment_id);
+            showKey(v.key, resp.razorpay_payment_id, v);
           } catch {
             message("err", `Your payment went through, but the key could not be shown here. Please contact us with payment ID ${resp.razorpay_payment_id} and we will send your key.`);
           }
